@@ -356,7 +356,7 @@ function adjust_last_run_start_window( $last_run, $hrs ): int {
 }
 
 function is_sync_enabled( $option_name ): bool {
-    $in_debug_mode = defined( WP_DEBUG ) && WP_DEBUG === true;
+    $in_debug_mode = defined( 'WP_DEBUG' ) && WP_DEBUG === true;
     return !$in_debug_mode && boolval( get_option( $option_name ) );
 }
 
