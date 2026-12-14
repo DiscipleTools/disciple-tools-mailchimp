@@ -86,6 +86,11 @@ function sync_dt_to_mc() {
                                     // First, attempt to fetch corresponding mc record, using the info to hand!
                                     $mc_record = fetch_mc_record( $dt_post_record, $subscribed_mc_list_id );
 
+                                    if ( $mc_record === false ) {
+                                        dt_mailchimp_logging_add( 'MC record is linked with another DT record; skipping DT record: ' . $dt_post_record['ID'] );
+                                        continue;
+                                    }
+
                                     // If still no hit, then a new mc record will be created
                                     $is_new_mc_record = false;
                                     if ( empty( $mc_record ) ) {
@@ -100,7 +105,7 @@ function sync_dt_to_mc() {
                                     // Only proceed if we have a handle on corresponding mc record
                                     if ( ! empty( $mc_record ) ) {
 
-                                        dt_mailchimp_logging_add( 'Linked with MC record: ' . $mc_record->email_address );
+                                        dt_mailchimp_logging_add( 'Linked with MC record: ' . $mc_record->id );
 
                                         // Only proceed with mc record update, if it's in a subscribed state!
                                         if ( isset( $mc_record->status ) && strtolower( $mc_record->status ) === 'subscribed' ) {
@@ -110,7 +115,7 @@ function sync_dt_to_mc() {
                                             if ( $is_new_mc_record || dt_record_has_latest_changes( $dt_post_record, $mc_record ) ) {
 
                                                 // Update mc record
-                                                dt_mailchimp_logging_add( 'Attempting to update MC record: ' . $mc_record->email_address );
+                                                dt_mailchimp_logging_add( 'Attempting to update MC record: ' . $mc_record->id );
                                                 $logs    = dt_mailchimp_logging_load();
                                                 $updated = update_mc_record( $subscribed_mc_list_id, $dt_post_record, $mc_record, $field_mappings, $mc_list_interest_categories, $logs );
                                                 dt_mailchimp_logging_update( $logs );
@@ -120,16 +125,16 @@ function sync_dt_to_mc() {
                                                     update_list_option_value( $subscribed_mc_list_id, 'dt_to_mc_last_sync_run', time() );
                                                     update_list_option_value( $subscribed_mc_list_id, 'log', '' );
                                                     sync_debug( 'dt_mailchimp_dt_debug', '' );
-                                                    dt_mailchimp_logging_add( 'Updated MC record: ' . $updated->email_address );
+                                                    dt_mailchimp_logging_add( 'Updated MC record: ' . $updated->id );
 
                                                 } else {
-                                                    dt_mailchimp_logging_add( 'MC record [' . $mc_record->email_address . '] not updated!' );
+                                                    dt_mailchimp_logging_add( 'MC record [' . $mc_record->id . '] not updated!' );
                                                 }
                                             } else {
                                                 dt_mailchimp_logging_add( 'DT record does not have latest changes! No update to be performed!' );
                                             }
                                         } else {
-                                            dt_mailchimp_logging_add( 'MC record [' . $mc_record->email_address . '] not updated, as not in a subscribed state! Current status is - ' . $mc_record->status );
+                                            dt_mailchimp_logging_add( 'MC record [' . $mc_record->id . '] not updated, as not in a subscribed state! Current status is - ' . $mc_record->status );
                                         }
                                     } else {
                                         sync_debug( 'dt_mailchimp_dt_debug', 'Unable to locate/create a valid mc list ' . $subscribed_mc_list_id . ' record, based on ' . $dt_post_type_id . ' dt record [id:' . $dt_post_record['ID'] . '].' );
@@ -193,7 +198,7 @@ function sync_mc_to_dt() {
             foreach ( $latest_mc_records as $mc_record ) {
 
                 try {
-                    dt_mailchimp_logging_add( 'Processing MC record: ' . $mc_record->email_address . ' [' . strtotime( $mc_record->last_changed ) . '] from list: ' . $mc_record->list_id . ' - [ ' . ( ++$latest_mc_records_counter ) . ' of ' . count( $latest_mc_records ) . ' ]' );
+                    dt_mailchimp_logging_add( 'Processing MC record: ' . $mc_record->id . ' [' . strtotime( $mc_record->last_changed ) . '] from list: ' . $mc_record->list_id . ' - [ ' . ( ++$latest_mc_records_counter ) . ' of ' . count( $latest_mc_records ) . ' ]' );
 
                     // Introduce sliding-window concept and adjust global sync run timestamp based on current record's last changed date
                     update_global_last_run( 'dt_mailchimp_sync_last_run_ts_mc_to_dt', ( strtotime( $mc_record->last_changed ) + 3600 ) );
@@ -207,13 +212,20 @@ function sync_mc_to_dt() {
                         $dt_post_type_id = $supported_mappings->{$mc_record->list_id}->dt_post_type;
                         dt_mailchimp_logging_add( 'Mapped DT post type: ' . $dt_post_type_id );
 
+                        // Unconfirmed or unsubscribed members only sync their status into already linked dt records
+                        $is_mc_record_subscribed = isset( $mc_record->status ) && strtolower( $mc_record->status ) === 'subscribed';
+
                         // First, attempt to fetch corresponding dt record, using the info to hand!
-                        $fetch_results  = fetch_dt_record( $mc_record, $dt_post_type_id );
+                        $fetch_results  = fetch_dt_record( $mc_record, $dt_post_type_id, $is_mc_record_subscribed );
                         $dt_record      = $fetch_results['record'];
                         $already_linked = $fetch_results['linked'];
 
                         // If still no hit, then a new dt record will be created
                         $is_new_dt_record = false;
+                        if ( empty( $dt_record ) && ! $is_mc_record_subscribed ) {
+                            dt_mailchimp_logging_add( 'MC record not subscribed and not linked; skipping.' );
+                            continue;
+                        }
                         if ( empty( $dt_record ) ) {
                             $dt_record        = create_dt_record( $mc_record, $dt_post_type_id );
                             $is_new_dt_record = true;
@@ -230,7 +242,7 @@ function sync_mc_to_dt() {
                         $dt_record = $subscribe_update_results['dt_record'];
 
                         // Only proceed if we have a handle on corresponding dt record
-                        if ( ! empty( $dt_record ) && ( ! $already_linked || ( is_dt_record_sync_enabled( $dt_record ) && in_array( $mc_record->list_id, $dt_record['dt_mailchimp_subscribed_mc_lists'] ) ) ) ) {
+                        if ( ! empty( $dt_record ) && $is_mc_record_subscribed && ( ! $already_linked || ( is_dt_record_sync_enabled( $dt_record ) && in_array( $mc_record->list_id, $dt_record['dt_mailchimp_subscribed_mc_lists'] ) ) ) ) {
 
                             dt_mailchimp_logging_add( 'Linked with DT record: ' . $dt_record['ID'] );
 
@@ -244,7 +256,7 @@ function sync_mc_to_dt() {
                                 // Update dt record
                                 dt_mailchimp_logging_add( 'Attempting to update DT record: ' . $dt_record['ID'] );
                                 $logs    = dt_mailchimp_logging_load();
-                                $updated = update_dt_record( $dt_record, $mc_record, $field_mappings, $mc_list_interest_categories, $logs );
+                                $updated = update_dt_record( $dt_record, $mc_record, $field_mappings, $mc_list_interest_categories, $logs, ( ! $is_new_dt_record && ! $already_linked ) );
                                 dt_mailchimp_logging_update( $logs );
 
                                 // Update last run timestamps, assuming we have valid updates
@@ -261,9 +273,9 @@ function sync_mc_to_dt() {
                                 dt_mailchimp_logging_add( 'MC record does not have latest changes! No update to be performed!' );
                             }
                         } elseif ( empty( $dt_record ) ) {
-                            sync_debug( 'dt_mailchimp_mc_debug', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->email_address . ']' );
-                            update_list_option_value( $mc_record->list_id, 'log', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc record [' . $mc_record->email_address . ']' );
-                            dt_mailchimp_logging_add( 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->email_address . ']' );
+                            sync_debug( 'dt_mailchimp_mc_debug', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->id . ']' );
+                            update_list_option_value( $mc_record->list_id, 'log', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc record [' . $mc_record->id . ']' );
+                            dt_mailchimp_logging_add( 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->id . ']' );
 
                         } elseif ( $subscribe_update_results['status_changed'] ) {
                             update_list_option_value( $mc_record->list_id, 'mc_to_dt_last_sync_run', time() );
@@ -301,13 +313,13 @@ function dt_mailchimp_logging_create( $msg ) {
 }
 
 function dt_mailchimp_logging_update( $logs ) {
-    update_option( 'dt_mailchimp_logging', json_encode( $logs ) );
+    update_option( 'dt_mailchimp_logging', json_encode( $logs ), false );
 }
 
 function dt_mailchimp_logging_add( $log ) {
     $logs   = ! empty( get_option( 'dt_mailchimp_logging' ) ) ? json_decode( get_option( 'dt_mailchimp_logging' ) ) : [];
     $logs[] = dt_mailchimp_logging_create( $log );
-    update_option( 'dt_mailchimp_logging', json_encode( $logs ) );
+    update_option( 'dt_mailchimp_logging', json_encode( $logs ), false );
 }
 
 function dt_mailchimp_logging_aged() {
@@ -344,7 +356,7 @@ function adjust_last_run_start_window( $last_run, $hrs ): int {
 }
 
 function is_sync_enabled( $option_name ): bool {
-    $in_debug_mode = defined( WP_DEBUG ) && WP_DEBUG === true;
+    $in_debug_mode = defined( 'WP_DEBUG' ) && WP_DEBUG === true;
     return !$in_debug_mode && boolval( get_option( $option_name ) );
 }
 
@@ -444,6 +456,13 @@ function fetch_mc_record( $dt_post_record, $mc_list_id ) {
     if ( ! empty( $mc_record ) ) {
         $hidden_id_field_tag = Disciple_Tools_Mailchimp_API::get_default_list_hidden_id_field();
 
+        // A member already linked with another existing dt record is never re-pointed
+        $linked_post_id = intval( $mc_record->merge_fields->{$hidden_id_field_tag} ?? 0 );
+        if ( $linked_post_id && $linked_post_id !== intval( $dt_post_record['ID'] ) && dt_mailchimp_is_member_linked( $linked_post_id, $mc_list_id, $mc_record ) ) {
+            return false;
+        }
+        dt_mailchimp_link_member( $dt_post_record['ID'], $mc_list_id, $mc_record );
+
         if ( strval( $dt_post_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ) ) {
 
             $mc_fields = [];
@@ -461,9 +480,49 @@ function fetch_mc_record( $dt_post_record, $mc_list_id ) {
     // 2nd - Failing 1st; search for dt record id within hidden mc fields
     if ( empty( $mc_record ) ) {
         $mc_record = fetch_mc_record_by_hidden_fields( $dt_post_record, $mc_list_id );
+
+        if ( ! empty( $mc_record ) && ! dt_mailchimp_is_member_linked( $dt_post_record['ID'], $mc_list_id, $mc_record ) ) {
+            $mc_record = null;
+        }
     }
 
     return $mc_record;
+}
+
+function dt_mailchimp_member_link_value( $mc_list_id, $mc_record ): string {
+    return $mc_list_id . ':' . strval( $mc_record->web_id ?? $mc_record->id );
+}
+
+function dt_mailchimp_link_member( $dt_post_id, $mc_list_id, $mc_record ) {
+    $link = dt_mailchimp_member_link_value( $mc_list_id, $mc_record );
+    if ( ! in_array( $link, get_post_meta( $dt_post_id, 'dt_mailchimp_linked_mc_members' ), true ) ) {
+        add_post_meta( $dt_post_id, 'dt_mailchimp_linked_mc_members', $link );
+    }
+}
+
+/**
+ * A member is linked with a dt record when D.T stored that link, or, for links made before
+ * links were stored, when the member's email is one of the record's emails.
+ */
+function dt_mailchimp_is_member_linked( $dt_post_id, $mc_list_id, $mc_record ): bool {
+    if ( in_array( dt_mailchimp_member_link_value( $mc_list_id, $mc_record ), get_post_meta( $dt_post_id, 'dt_mailchimp_linked_mc_members' ), true ) ) {
+        return true;
+    }
+
+    $dt_post_type = get_post_type( $dt_post_id );
+    $dt_record    = $dt_post_type ? DT_Posts::get_post( $dt_post_type, $dt_post_id, false, false ) : null;
+    if ( empty( $dt_record ) || is_wp_error( $dt_record ) ) {
+        return false;
+    }
+
+    foreach ( $dt_record['contact_email'] ?? [] as $email ) {
+        if ( isset( $email['value'] ) && strtolower( trim( $email['value'] ) ) === strtolower( trim( $mc_record->email_address ) ) ) {
+            dt_mailchimp_link_member( $dt_post_id, $mc_list_id, $mc_record );
+            return true;
+        }
+    }
+
+    return false;
 }
 
 function fetch_mc_record_by_email( $dt_post_record, $mc_list_id, $first_record_only = true ) {
@@ -495,7 +554,7 @@ function fetch_mc_record_by_hidden_fields( $dt_post_record, $mc_list_id ) {
     return Disciple_Tools_Mailchimp_API::find_list_member_by_hidden_id_fields( $mc_list_id, $dt_post_record['ID'] );
 }
 
-function fetch_dt_record( $mc_record, $dt_post_type_id ): array {
+function fetch_dt_record( $mc_record, $dt_post_type_id, $allow_email_match = true ): array {
 
     $dt_record      = null;
     $already_linked = false;
@@ -506,19 +565,20 @@ function fetch_dt_record( $mc_record, $dt_post_type_id ): array {
         $dt_post_id = intval( $mc_record->merge_fields->{$hidden_id_field_tag} );
         $hit        = DT_Posts::get_post( $dt_post_type_id, $dt_post_id, false, false );
 
-        if ( ! empty( $hit ) && ! is_wp_error( $hit ) ) {
+        if ( ! empty( $hit ) && ! is_wp_error( $hit ) && $hit['post_type'] === $dt_post_type_id && dt_mailchimp_is_member_linked( $dt_post_id, $mc_record->list_id, $mc_record ) ) {
             $dt_record      = $hit;
             $already_linked = true;
         }
     }
 
     // 2nd - Failing 1st, search for dt record using mc record's email address
-    if ( empty( $dt_record ) ) {
+    if ( empty( $dt_record ) && $allow_email_match ) {
         $dt_record = fetch_dt_record_by_email( $dt_post_type_id, $mc_record->email_address );
 
         // If we have a hit; ensure mc record's hidden id field is updated with dt record's post id
         if ( ! empty( $dt_record ) ) {
             $hidden_id_field_tag = Disciple_Tools_Mailchimp_API::get_default_list_hidden_id_field();
+            dt_mailchimp_link_member( $dt_record['ID'], $mc_record->list_id, $mc_record );
 
             if ( strval( $dt_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ) ) {
 
@@ -556,7 +616,7 @@ function fetch_dt_record_by_email( $dt_post_type_id, $email ) {
         foreach ( $dt_post_ids as $dt_post_id ) {
             $hit = DT_Posts::get_post( $dt_post_type_id, $dt_post_id->post_id, false, false );
 
-            if ( ! empty( $hit ) && ! is_wp_error( $hit ) && ( strtolower( $hit['type']['key'] ) === 'access' ) ) {
+            if ( ! empty( $hit ) && ! is_wp_error( $hit ) && $hit['post_type'] === $dt_post_type_id && ( strtolower( $hit['type']['key'] ) === 'access' ) ) {
                 $dt_posts[] = $hit;
             }
         }
@@ -592,7 +652,12 @@ function create_mc_record( $dt_post_record, $mc_list_id ) {
         }
 
         // Finally, create new list member
-        return Disciple_Tools_Mailchimp_API::add_new_list_member( $mc_list_id, $new_mc_record );
+        $mc_record = Disciple_Tools_Mailchimp_API::add_new_list_member( $mc_list_id, $new_mc_record );
+        if ( ! empty( $mc_record ) ) {
+            dt_mailchimp_link_member( $dt_post_record['ID'], $mc_list_id, $mc_record );
+        }
+
+        return $mc_record;
     }
 
     return null;
@@ -628,8 +693,8 @@ function create_dt_record( $mc_record, $dt_post_type ) {
 
         // Create new dt post
         $dt_record = DT_Posts::create_post( $dt_post_type, $dt_fields, false, false );
-        sync_debug( 'dt_mailchimp_mc_debug', $dt_record );
         if ( ! empty( $dt_record ) && isset( $dt_record['ID'] ) ) {
+            dt_mailchimp_link_member( $dt_record['ID'], $mc_record_list_id, $mc_record );
 
             // Update parent mc record's hidden post id field
             $mc_fields = [];
@@ -689,8 +754,11 @@ function apply_mapping_options( $dt_record, $mc_record, $value, $is_dt_to_mc_syn
         return intval( $a->priority ) - intval( $b->priority );
     } );
 
-    // Loop over sorted options, filtering accordingly
+    // Loop over sorted options, filtering accordingly; option ids are hook names, so only known options run
     foreach ( $enabled_options as $option ) {
+        if ( ! in_array( $option->id ?? '', [ 'field-sync-direction' ], true ) ) {
+            continue;
+        }
         $applied_option_value = apply_filters( $option->id, $dt_record, $mc_record, $applied_option_value, $is_dt_to_mc_sync, $option );
     }
 
@@ -864,7 +932,10 @@ function update_mc_record( $mc_list_id, $dt_record, $mc_record, $mappings, $mc_l
     }
 }
 
-function update_dt_record( $dt_record, $mc_record, $mappings, $mc_list_interest_categories, &$logs ) {
+/**
+ * When $fill_empty_only is set (a member first matched by email), only empty dt fields are written.
+ */
+function update_dt_record( $dt_record, $mc_record, $mappings, $mc_list_interest_categories, &$logs, $fill_empty_only = false ) {
 
     $prefix_interest_categories = Disciple_Tools_Mailchimp_API::get_list_interest_categories_field_prefix();
 
@@ -879,7 +950,7 @@ function update_dt_record( $dt_record, $mc_record, $mappings, $mc_list_interest_
         $dt_field_name = $mapping->dt_field_id;
 
         // Only proceed if a valid dt field name has been identified
-        if ( ! empty( $dt_field_name ) ) {
+        if ( ! empty( $dt_field_name ) && ! ( $fill_empty_only && ! empty( $dt_record[ $dt_field_name ] ) ) ) {
 
             // INTEREST CATEGORY GROUP UPDATES
             if ( substr( $mapping->mc_field_id, 0, strlen( $prefix_interest_categories ) ) === $prefix_interest_categories ) {
@@ -1149,7 +1220,7 @@ function handle_dt_record_subscription_all_linked_mc_records_unsubscribed( $dt_r
             // linked mc records; which might not have a set hidden id field!
             if ( isset( $linked_mc_record->status ) && strtolower( $linked_mc_record->status ) === 'subscribed' ) {
                 $all_unsubscribed = false;
-                $logs[]           = dt_mailchimp_logging_create( 'Linked mc record[' . $linked_mc_record->email_address . '] is still subscribed!' );
+                $logs[]           = dt_mailchimp_logging_create( 'Linked mc record[' . $linked_mc_record->id . '] is still subscribed!' );
 
             }
         }

@@ -8,13 +8,43 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Core subscription management logic -> DT to MC
  */
 
+/**
+ * Subscriptions are changed by users who manage Mailchimp, or by code running without a user (the sync, integrations).
+ */
+function dt_mailchimp_can_manage_subscriptions(): bool {
+    return ! get_current_user_id() || current_user_can( 'admin_mailchimp' ) || current_user_can( 'manage_dt' );
+}
+
+add_filter( 'dt_post_create_fields', 'dt_mailchimp_filter_subscription_fields', 10, 1 );
+add_filter( 'dt_post_update_fields', 'dt_mailchimp_filter_subscription_fields', 10, 1 );
+function dt_mailchimp_filter_subscription_fields( $fields ) {
+    if ( ! isset( $fields['dt_mailchimp_subscribed_mc_lists'] ) ) {
+        return $fields;
+    }
+
+    if ( ! dt_mailchimp_can_manage_subscriptions() ) {
+        unset( $fields['dt_mailchimp_subscribed_mc_lists'] );
+        return $fields;
+    }
+
+    // Only supported lists can be added
+    if ( isset( $fields['dt_mailchimp_subscribed_mc_lists']['values'] ) && is_array( $fields['dt_mailchimp_subscribed_mc_lists']['values'] ) ) {
+        $supported_mc_lists = fetch_supported_array( 'dt_mailchimp_mc_supported_lists' );
+        $fields['dt_mailchimp_subscribed_mc_lists']['values'] = array_values( array_filter( $fields['dt_mailchimp_subscribed_mc_lists']['values'], function ( $list ) use ( $supported_mc_lists ) {
+            return ! empty( $list['delete'] ) || ( isset( $list['value'] ) && in_array( $list['value'], $supported_mc_lists, true ) );
+        } ) );
+    }
+
+    return $fields;
+}
+
 add_action( 'dt_post_updated', 'dt_mailchimp_auto_subscribe', 10, 5 );
 function dt_mailchimp_auto_subscribe( $post_type, $post_id, $initial_fields, $existing_post, $post ) {
 
     // Only concerned with mailchimp list selections
-    if ( ! wp_doing_cron() ) {
+    if ( ! wp_doing_cron() && dt_mailchimp_can_manage_subscriptions() ) {
         if ( isset( $initial_fields['dt_mailchimp_subscribed_mc_lists']['values'] ) ) {
-            $subscribed_mc_lists = $initial_fields['dt_mailchimp_subscribed_mc_lists']['values'];
+            $subscribed_mc_lists = dt_mailchimp_filter_subscription_fields( $initial_fields )['dt_mailchimp_subscribed_mc_lists']['values'] ?? [];
             dt_mailchimp_logging_add( 'Executing DT -> MC subscription update request' );
 
             // Iterate through list, updating Mailchimp subscription status based on current state.
@@ -67,18 +97,18 @@ function dt_mailchimp_auto_subscribe( $post_type, $post_id, $initial_fields, $ex
                                         update_list_option_value( $mc_list_id, 'dt_to_mc_last_sync_run', time() );
                                         update_list_option_value( $mc_list_id, 'log', '' );
                                         update_option( 'dt_mailchimp_subscribe_debug', '' );
-                                        dt_mailchimp_logging_add( 'Updated MC record [' . $updated_mc_record->email_address . '] subscription status, based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
+                                        dt_mailchimp_logging_add( 'Updated MC record [' . $updated_mc_record->id . '] subscription status, based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
 
                                     } else {
                                         update_option( 'dt_mailchimp_subscribe_debug', 'Auto-Subscribe sync failed for mc list ' . $mc_list_id . ' record [id:' . $mc_record->id . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
                                         update_list_option_value( $mc_list_id, 'log', 'Auto-Subscribe sync failed for mc record [id:' . $mc_record->id . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
-                                        dt_mailchimp_logging_add( 'Auto-Subscribe sync failed for mc list ' . $mc_list_id . ' record [' . $mc_record->email_address . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
+                                        dt_mailchimp_logging_add( 'Auto-Subscribe sync failed for mc list ' . $mc_list_id . ' record [' . $mc_record->id . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
                                     }
                                 } else {
                                     dt_mailchimp_logging_add( 'No subscription mismatch detected!' );
                                 }
                             } else {
-                                dt_mailchimp_logging_add( 'Linked mc record [' . $mc_record->email_address . '] does not contain a hidden ' . $post_type . ' dt post id of -> ' . $post_id );
+                                dt_mailchimp_logging_add( 'Linked mc record [' . $mc_record->id . '] does not contain a hidden ' . $post_type . ' dt post id of -> ' . $post_id );
                             }
                         } else {
                             dt_mailchimp_logging_add( 'Empty MC Records Found!' );

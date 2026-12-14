@@ -246,8 +246,8 @@ jQuery(function ($) {
     mappings_option_div.html($('#mappings_option_field_sync_direction').html());
 
     // Set key header fields
-    $('#mappings_option_field_sync_direction_title').html(option_text);
-    $('#mappings_option_field_sync_direction_mapping_id').html(mapping_id);
+    $('#mappings_option_field_sync_direction_title').text(option_text);
+    $('#mappings_option_field_sync_direction_mapping_id').text(mapping_id);
     $('#mappings_option_field_sync_direction_option_id_hidden').val(option_value);
 
     // Attempt to Load any saved options or revert to defaults

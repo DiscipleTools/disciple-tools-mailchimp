@@ -19,7 +19,8 @@ class Disciple_Tools_Mailchimp_API {
     }
 
     private static function has_api_key(): bool {
-        return ! empty( get_option( 'dt_mailchimp_mc_api_key' ) ) && strpos( get_option( 'dt_mailchimp_mc_api_key' ), '-' ) !== false; // check for the presence of any potential datacenters
+        // The part after '-' is the datacenter (us5, us21...) and becomes the API host, so nothing else is accepted
+        return is_string( get_option( 'dt_mailchimp_mc_api_key' ) ) && preg_match( '/^[0-9a-zA-Z]+-[a-z]+[0-9]+$/', get_option( 'dt_mailchimp_mc_api_key' ) ) === 1;
     }
 
     private static function get_api_key(): string {
@@ -309,8 +310,12 @@ class Disciple_Tools_Mailchimp_API {
             $response = self::get_mailchimp_client()->searchMembers->search( $email, null, null, $list_id );
 
             if ( ! empty( $response ) && ! empty( $response->exact_matches ) && ( $response->exact_matches->total_items > 0 ) ) {
-                // For now, we just return the first hit
-                return $response->exact_matches->members[0];
+                // Search also matches names, so only accept a member whose email is the one searched for
+                foreach ( $response->exact_matches->members as $member ) {
+                    if ( isset( $member->email_address ) && strtolower( trim( $member->email_address ) ) === strtolower( trim( $email ) ) ) {
+                        return $member;
+                    }
+                }
             }
 
             return null;
@@ -377,7 +382,6 @@ class Disciple_Tools_Mailchimp_API {
             }
         } catch ( Exception $e ) {
             dt_mailchimp_logging_add( 'add_new_list_member() - ' . $e->getMessage() );
-            dt_mailchimp_logging_add( print_r( $member, true ) );
 
             return null;
         }
@@ -399,7 +403,6 @@ class Disciple_Tools_Mailchimp_API {
             }
         } catch ( Exception $e ) {
             dt_mailchimp_logging_add( 'update_list_member() - ' . $e->getMessage() );
-            dt_mailchimp_logging_add( print_r( $updates, true ) );
 
             return null;
         }
