@@ -162,14 +162,20 @@ class Disciple_Tools_Mailchimp_Tab_General {
             update_option( 'dt_mailchimp_mc_accept_sync', isset( $_POST['mc_main_col_connect_mc_accept_sync_feed'] ) ? 1 : 0 );
             update_option( 'dt_mailchimp_dt_push_sync', isset( $_POST['mc_main_col_connect_dt_push_sync_feed'] ) ? 1 : 0 );
 
+            // The form shows a masked key; submitting it unchanged keeps the saved key
+            $api_key = isset( $_POST['mc_main_col_connect_mc_api_key'] ) ? sanitize_text_field( wp_unslash( $_POST['mc_main_col_connect_mc_api_key'] ) ) : '';
+            if ( $api_key !== '' && $api_key === $this->mask_mc_api_key( get_option( 'dt_mailchimp_mc_api_key' ) ) ) {
+                $api_key = get_option( 'dt_mailchimp_mc_api_key' );
+            }
+
             // Ensure changing of api keys force a sync reset!
             if ( isset( $_POST['mc_main_col_connect_mc_api_key'] ) ) {
-                if ( get_option( 'dt_mailchimp_mc_api_key' ) !== sanitize_text_field( wp_unslash( $_POST['mc_main_col_connect_mc_api_key'] ) ) ) {
+                if ( get_option( 'dt_mailchimp_mc_api_key' ) !== $api_key ) {
                     delete_option( 'dt_mailchimp_sync_last_run_ts_dt_to_mc' );
                     delete_option( 'dt_mailchimp_sync_last_run_ts_mc_to_dt' );
                 }
             }
-            update_option( 'dt_mailchimp_mc_api_key', isset( $_POST['mc_main_col_connect_mc_api_key'] ) ? sanitize_text_field( wp_unslash( $_POST['mc_main_col_connect_mc_api_key'] ) ) : '' );
+            update_option( 'dt_mailchimp_mc_api_key', $api_key );
 
             // Set new dt records assigned user
             update_option( 'dt_mailchimp_dt_new_record_assign_user_id', isset( $_POST['mc_main_col_connect_dt_new_record_assigned_user'] ) ? sanitize_text_field( wp_unslash( $_POST['mc_main_col_connect_dt_new_record_assigned_user'] ) ) : '' );
@@ -227,7 +233,14 @@ class Disciple_Tools_Mailchimp_Tab_General {
     private function fetch_mc_api_key(): string {
         Disciple_Tools_Mailchimp_API::schedule_cron_event();
 
-        return get_option( 'dt_mailchimp_mc_api_key' );
+        return $this->mask_mc_api_key( get_option( 'dt_mailchimp_mc_api_key' ) );
+    }
+
+    private function mask_mc_api_key( $key ): string {
+        // Only the datacenter suffix is sent back to the browser
+        $suffix_start = strrpos( $key, '-' );
+
+        return empty( $key ) ? '' : '********' . substr( $key, $suffix_start ? $suffix_start : -4 );
     }
 
     private function is_accept_mc_sync_enabled(): bool {
