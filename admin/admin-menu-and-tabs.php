@@ -245,30 +245,14 @@ class Disciple_Tools_Mailchimp_Tab_General {
 
     private function is_accept_mc_sync_enabled(): bool {
 
-        // Ensure the default state for first time setups, is that of TRUE!
-        $value = get_option( 'dt_mailchimp_mc_accept_sync' );
-        if ( isset( wp_cache_get( 'notoptions', 'options' )['dt_mailchimp_mc_accept_sync'] ) ) {
-            update_option( 'dt_mailchimp_mc_accept_sync', 1 );
-
-            return true;
-
-        } else {
-            return boolval( $value );
-        }
+        // Sync stays off until an admin turns it on
+        return boolval( get_option( 'dt_mailchimp_mc_accept_sync' ) );
     }
 
     private function is_push_dt_sync_enabled(): bool {
 
-        // Ensure the default state for first time setups, is that of TRUE!
-        $value = get_option( 'dt_mailchimp_dt_push_sync' );
-        if ( isset( wp_cache_get( 'notoptions', 'options' )['dt_mailchimp_dt_push_sync'] ) ) {
-            update_option( 'dt_mailchimp_dt_push_sync', 1 );
-
-            return true;
-
-        } else {
-            return boolval( $value );
-        }
+        // Sync stays off until an admin turns it on
+        return boolval( get_option( 'dt_mailchimp_dt_push_sync' ) );
     }
 
     private function fetch_mc_supported_lists(): string {
