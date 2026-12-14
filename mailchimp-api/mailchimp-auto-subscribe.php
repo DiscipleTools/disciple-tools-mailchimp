@@ -97,18 +97,18 @@ function dt_mailchimp_auto_subscribe( $post_type, $post_id, $initial_fields, $ex
                                         update_list_option_value( $mc_list_id, 'dt_to_mc_last_sync_run', time() );
                                         update_list_option_value( $mc_list_id, 'log', '' );
                                         update_option( 'dt_mailchimp_subscribe_debug', '' );
-                                        dt_mailchimp_logging_add( 'Updated MC record [' . $updated_mc_record->email_address . '] subscription status, based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
+                                        dt_mailchimp_logging_add( 'Updated MC record [' . $updated_mc_record->id . '] subscription status, based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
 
                                     } else {
                                         update_option( 'dt_mailchimp_subscribe_debug', 'Auto-Subscribe sync failed for mc list ' . $mc_list_id . ' record [id:' . $mc_record->id . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
                                         update_list_option_value( $mc_list_id, 'log', 'Auto-Subscribe sync failed for mc record [id:' . $mc_record->id . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
-                                        dt_mailchimp_logging_add( 'Auto-Subscribe sync failed for mc list ' . $mc_list_id . ' record [' . $mc_record->email_address . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
+                                        dt_mailchimp_logging_add( 'Auto-Subscribe sync failed for mc list ' . $mc_list_id . ' record [' . $mc_record->id . '] based on dt record [id:' . $post_id . ', post type: ' . $post_type . ']' );
                                     }
                                 } else {
                                     dt_mailchimp_logging_add( 'No subscription mismatch detected!' );
                                 }
                             } else {
-                                dt_mailchimp_logging_add( 'Linked mc record [' . $mc_record->email_address . '] does not contain a hidden ' . $post_type . ' dt post id of -> ' . $post_id );
+                                dt_mailchimp_logging_add( 'Linked mc record [' . $mc_record->id . '] does not contain a hidden ' . $post_type . ' dt post id of -> ' . $post_id );
                             }
                         } else {
                             dt_mailchimp_logging_add( 'Empty MC Records Found!' );

@@ -382,7 +382,6 @@ class Disciple_Tools_Mailchimp_API {
             }
         } catch ( Exception $e ) {
             dt_mailchimp_logging_add( 'add_new_list_member() - ' . $e->getMessage() );
-            dt_mailchimp_logging_add( print_r( $member, true ) );
 
             return null;
         }
@@ -404,7 +403,6 @@ class Disciple_Tools_Mailchimp_API {
             }
         } catch ( Exception $e ) {
             dt_mailchimp_logging_add( 'update_list_member() - ' . $e->getMessage() );
-            dt_mailchimp_logging_add( print_r( $updates, true ) );
 
             return null;
         }

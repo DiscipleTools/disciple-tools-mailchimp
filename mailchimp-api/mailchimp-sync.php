@@ -105,7 +105,7 @@ function sync_dt_to_mc() {
                                     // Only proceed if we have a handle on corresponding mc record
                                     if ( ! empty( $mc_record ) ) {
 
-                                        dt_mailchimp_logging_add( 'Linked with MC record: ' . $mc_record->email_address );
+                                        dt_mailchimp_logging_add( 'Linked with MC record: ' . $mc_record->id );
 
                                         // Only proceed with mc record update, if it's in a subscribed state!
                                         if ( isset( $mc_record->status ) && strtolower( $mc_record->status ) === 'subscribed' ) {
@@ -115,7 +115,7 @@ function sync_dt_to_mc() {
                                             if ( $is_new_mc_record || dt_record_has_latest_changes( $dt_post_record, $mc_record ) ) {
 
                                                 // Update mc record
-                                                dt_mailchimp_logging_add( 'Attempting to update MC record: ' . $mc_record->email_address );
+                                                dt_mailchimp_logging_add( 'Attempting to update MC record: ' . $mc_record->id );
                                                 $logs    = dt_mailchimp_logging_load();
                                                 $updated = update_mc_record( $subscribed_mc_list_id, $dt_post_record, $mc_record, $field_mappings, $mc_list_interest_categories, $logs );
                                                 dt_mailchimp_logging_update( $logs );
@@ -125,16 +125,16 @@ function sync_dt_to_mc() {
                                                     update_list_option_value( $subscribed_mc_list_id, 'dt_to_mc_last_sync_run', time() );
                                                     update_list_option_value( $subscribed_mc_list_id, 'log', '' );
                                                     sync_debug( 'dt_mailchimp_dt_debug', '' );
-                                                    dt_mailchimp_logging_add( 'Updated MC record: ' . $updated->email_address );
+                                                    dt_mailchimp_logging_add( 'Updated MC record: ' . $updated->id );
 
                                                 } else {
-                                                    dt_mailchimp_logging_add( 'MC record [' . $mc_record->email_address . '] not updated!' );
+                                                    dt_mailchimp_logging_add( 'MC record [' . $mc_record->id . '] not updated!' );
                                                 }
                                             } else {
                                                 dt_mailchimp_logging_add( 'DT record does not have latest changes! No update to be performed!' );
                                             }
                                         } else {
-                                            dt_mailchimp_logging_add( 'MC record [' . $mc_record->email_address . '] not updated, as not in a subscribed state! Current status is - ' . $mc_record->status );
+                                            dt_mailchimp_logging_add( 'MC record [' . $mc_record->id . '] not updated, as not in a subscribed state! Current status is - ' . $mc_record->status );
                                         }
                                     } else {
                                         sync_debug( 'dt_mailchimp_dt_debug', 'Unable to locate/create a valid mc list ' . $subscribed_mc_list_id . ' record, based on ' . $dt_post_type_id . ' dt record [id:' . $dt_post_record['ID'] . '].' );
@@ -198,7 +198,7 @@ function sync_mc_to_dt() {
             foreach ( $latest_mc_records as $mc_record ) {
 
                 try {
-                    dt_mailchimp_logging_add( 'Processing MC record: ' . $mc_record->email_address . ' [' . strtotime( $mc_record->last_changed ) . '] from list: ' . $mc_record->list_id . ' - [ ' . ( ++$latest_mc_records_counter ) . ' of ' . count( $latest_mc_records ) . ' ]' );
+                    dt_mailchimp_logging_add( 'Processing MC record: ' . $mc_record->id . ' [' . strtotime( $mc_record->last_changed ) . '] from list: ' . $mc_record->list_id . ' - [ ' . ( ++$latest_mc_records_counter ) . ' of ' . count( $latest_mc_records ) . ' ]' );
 
                     // Introduce sliding-window concept and adjust global sync run timestamp based on current record's last changed date
                     update_global_last_run( 'dt_mailchimp_sync_last_run_ts_mc_to_dt', ( strtotime( $mc_record->last_changed ) + 3600 ) );
@@ -273,9 +273,9 @@ function sync_mc_to_dt() {
                                 dt_mailchimp_logging_add( 'MC record does not have latest changes! No update to be performed!' );
                             }
                         } elseif ( empty( $dt_record ) ) {
-                            sync_debug( 'dt_mailchimp_mc_debug', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->email_address . ']' );
-                            update_list_option_value( $mc_record->list_id, 'log', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc record [' . $mc_record->email_address . ']' );
-                            dt_mailchimp_logging_add( 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->email_address . ']' );
+                            sync_debug( 'dt_mailchimp_mc_debug', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->id . ']' );
+                            update_list_option_value( $mc_record->list_id, 'log', 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc record [' . $mc_record->id . ']' );
+                            dt_mailchimp_logging_add( 'Unable to locate/create a valid ' . $dt_post_type_id . ' dt record for mc list ' . $mc_record->list_id . ' record [' . $mc_record->id . ']' );
 
                         } elseif ( $subscribe_update_results['status_changed'] ) {
                             update_list_option_value( $mc_record->list_id, 'mc_to_dt_last_sync_run', time() );
@@ -313,13 +313,13 @@ function dt_mailchimp_logging_create( $msg ) {
 }
 
 function dt_mailchimp_logging_update( $logs ) {
-    update_option( 'dt_mailchimp_logging', json_encode( $logs ) );
+    update_option( 'dt_mailchimp_logging', json_encode( $logs ), false );
 }
 
 function dt_mailchimp_logging_add( $log ) {
     $logs   = ! empty( get_option( 'dt_mailchimp_logging' ) ) ? json_decode( get_option( 'dt_mailchimp_logging' ) ) : [];
     $logs[] = dt_mailchimp_logging_create( $log );
-    update_option( 'dt_mailchimp_logging', json_encode( $logs ) );
+    update_option( 'dt_mailchimp_logging', json_encode( $logs ), false );
 }
 
 function dt_mailchimp_logging_aged() {
@@ -693,7 +693,6 @@ function create_dt_record( $mc_record, $dt_post_type ) {
 
         // Create new dt post
         $dt_record = DT_Posts::create_post( $dt_post_type, $dt_fields, false, false );
-        sync_debug( 'dt_mailchimp_mc_debug', $dt_record );
         if ( ! empty( $dt_record ) && isset( $dt_record['ID'] ) ) {
             dt_mailchimp_link_member( $dt_record['ID'], $mc_record_list_id, $mc_record );
 
@@ -1221,7 +1220,7 @@ function handle_dt_record_subscription_all_linked_mc_records_unsubscribed( $dt_r
             // linked mc records; which might not have a set hidden id field!
             if ( isset( $linked_mc_record->status ) && strtolower( $linked_mc_record->status ) === 'subscribed' ) {
                 $all_unsubscribed = false;
-                $logs[]           = dt_mailchimp_logging_create( 'Linked mc record[' . $linked_mc_record->email_address . '] is still subscribed!' );
+                $logs[]           = dt_mailchimp_logging_create( 'Linked mc record[' . $linked_mc_record->id . '] is still subscribed!' );
 
             }
         }
