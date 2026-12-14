@@ -748,8 +748,11 @@ function apply_mapping_options( $dt_record, $mc_record, $value, $is_dt_to_mc_syn
         return intval( $a->priority ) - intval( $b->priority );
     } );
 
-    // Loop over sorted options, filtering accordingly
+    // Loop over sorted options, filtering accordingly; option ids are hook names, so only known options run
     foreach ( $enabled_options as $option ) {
+        if ( ! in_array( $option->id ?? '', [ 'field-sync-direction' ], true ) ) {
+            continue;
+        }
         $applied_option_value = apply_filters( $option->id, $dt_record, $mc_record, $applied_option_value, $is_dt_to_mc_sync, $option );
     }
 
