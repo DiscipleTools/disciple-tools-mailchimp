@@ -19,7 +19,8 @@ class Disciple_Tools_Mailchimp_API {
     }
 
     private static function has_api_key(): bool {
-        return ! empty( get_option( 'dt_mailchimp_mc_api_key' ) ) && strpos( get_option( 'dt_mailchimp_mc_api_key' ), '-' ) !== false; // check for the presence of any potential datacenters
+        // The part after '-' is the datacenter (us5, us21...) and becomes the API host, so nothing else is accepted
+        return is_string( get_option( 'dt_mailchimp_mc_api_key' ) ) && preg_match( '/^[0-9a-zA-Z]+-[a-z]+[0-9]+$/', get_option( 'dt_mailchimp_mc_api_key' ) ) === 1;
     }
 
     private static function get_api_key(): string {
