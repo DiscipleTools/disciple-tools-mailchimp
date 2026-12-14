@@ -309,8 +309,12 @@ class Disciple_Tools_Mailchimp_API {
             $response = self::get_mailchimp_client()->searchMembers->search( $email, null, null, $list_id );
 
             if ( ! empty( $response ) && ! empty( $response->exact_matches ) && ( $response->exact_matches->total_items > 0 ) ) {
-                // For now, we just return the first hit
-                return $response->exact_matches->members[0];
+                // Search also matches names, so only accept a member whose email is the one searched for
+                foreach ( $response->exact_matches->members as $member ) {
+                    if ( isset( $member->email_address ) && strtolower( trim( $member->email_address ) ) === strtolower( trim( $email ) ) ) {
+                        return $member;
+                    }
+                }
             }
 
             return null;

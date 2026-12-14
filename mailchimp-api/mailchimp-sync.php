@@ -86,6 +86,11 @@ function sync_dt_to_mc() {
                                     // First, attempt to fetch corresponding mc record, using the info to hand!
                                     $mc_record = fetch_mc_record( $dt_post_record, $subscribed_mc_list_id );
 
+                                    if ( $mc_record === false ) {
+                                        dt_mailchimp_logging_add( 'MC record is linked with another DT record; skipping DT record: ' . $dt_post_record['ID'] );
+                                        continue;
+                                    }
+
                                     // If still no hit, then a new mc record will be created
                                     $is_new_mc_record = false;
                                     if ( empty( $mc_record ) ) {
@@ -444,6 +449,13 @@ function fetch_mc_record( $dt_post_record, $mc_list_id ) {
     if ( ! empty( $mc_record ) ) {
         $hidden_id_field_tag = Disciple_Tools_Mailchimp_API::get_default_list_hidden_id_field();
 
+        // A member already linked with another existing dt record is never re-pointed
+        $linked_post_id = intval( $mc_record->merge_fields->{$hidden_id_field_tag} ?? 0 );
+        if ( $linked_post_id && $linked_post_id !== intval( $dt_post_record['ID'] ) && dt_mailchimp_is_member_linked( $linked_post_id, $mc_list_id, $mc_record ) ) {
+            return false;
+        }
+        dt_mailchimp_link_member( $dt_post_record['ID'], $mc_list_id, $mc_record );
+
         if ( strval( $dt_post_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ) ) {
 
             $mc_fields = [];
@@ -461,9 +473,49 @@ function fetch_mc_record( $dt_post_record, $mc_list_id ) {
     // 2nd - Failing 1st; search for dt record id within hidden mc fields
     if ( empty( $mc_record ) ) {
         $mc_record = fetch_mc_record_by_hidden_fields( $dt_post_record, $mc_list_id );
+
+        if ( ! empty( $mc_record ) && ! dt_mailchimp_is_member_linked( $dt_post_record['ID'], $mc_list_id, $mc_record ) ) {
+            $mc_record = null;
+        }
     }
 
     return $mc_record;
+}
+
+function dt_mailchimp_member_link_value( $mc_list_id, $mc_record ): string {
+    return $mc_list_id . ':' . strval( $mc_record->web_id ?? $mc_record->id );
+}
+
+function dt_mailchimp_link_member( $dt_post_id, $mc_list_id, $mc_record ) {
+    $link = dt_mailchimp_member_link_value( $mc_list_id, $mc_record );
+    if ( ! in_array( $link, get_post_meta( $dt_post_id, 'dt_mailchimp_linked_mc_members' ), true ) ) {
+        add_post_meta( $dt_post_id, 'dt_mailchimp_linked_mc_members', $link );
+    }
+}
+
+/**
+ * A member is linked with a dt record when D.T stored that link, or, for links made before
+ * links were stored, when the member's email is one of the record's emails.
+ */
+function dt_mailchimp_is_member_linked( $dt_post_id, $mc_list_id, $mc_record ): bool {
+    if ( in_array( dt_mailchimp_member_link_value( $mc_list_id, $mc_record ), get_post_meta( $dt_post_id, 'dt_mailchimp_linked_mc_members' ), true ) ) {
+        return true;
+    }
+
+    $dt_post_type = get_post_type( $dt_post_id );
+    $dt_record    = $dt_post_type ? DT_Posts::get_post( $dt_post_type, $dt_post_id, false, false ) : null;
+    if ( empty( $dt_record ) || is_wp_error( $dt_record ) ) {
+        return false;
+    }
+
+    foreach ( $dt_record['contact_email'] ?? [] as $email ) {
+        if ( isset( $email['value'] ) && strtolower( trim( $email['value'] ) ) === strtolower( trim( $mc_record->email_address ) ) ) {
+            dt_mailchimp_link_member( $dt_post_id, $mc_list_id, $mc_record );
+            return true;
+        }
+    }
+
+    return false;
 }
 
 function fetch_mc_record_by_email( $dt_post_record, $mc_list_id, $first_record_only = true ) {
@@ -506,7 +558,7 @@ function fetch_dt_record( $mc_record, $dt_post_type_id ): array {
         $dt_post_id = intval( $mc_record->merge_fields->{$hidden_id_field_tag} );
         $hit        = DT_Posts::get_post( $dt_post_type_id, $dt_post_id, false, false );
 
-        if ( ! empty( $hit ) && ! is_wp_error( $hit ) ) {
+        if ( ! empty( $hit ) && ! is_wp_error( $hit ) && $hit['post_type'] === $dt_post_type_id && dt_mailchimp_is_member_linked( $dt_post_id, $mc_record->list_id, $mc_record ) ) {
             $dt_record      = $hit;
             $already_linked = true;
         }
@@ -519,6 +571,7 @@ function fetch_dt_record( $mc_record, $dt_post_type_id ): array {
         // If we have a hit; ensure mc record's hidden id field is updated with dt record's post id
         if ( ! empty( $dt_record ) ) {
             $hidden_id_field_tag = Disciple_Tools_Mailchimp_API::get_default_list_hidden_id_field();
+            dt_mailchimp_link_member( $dt_record['ID'], $mc_record->list_id, $mc_record );
 
             if ( strval( $dt_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ) ) {
 
@@ -556,7 +609,7 @@ function fetch_dt_record_by_email( $dt_post_type_id, $email ) {
         foreach ( $dt_post_ids as $dt_post_id ) {
             $hit = DT_Posts::get_post( $dt_post_type_id, $dt_post_id->post_id, false, false );
 
-            if ( ! empty( $hit ) && ! is_wp_error( $hit ) && ( strtolower( $hit['type']['key'] ) === 'access' ) ) {
+            if ( ! empty( $hit ) && ! is_wp_error( $hit ) && $hit['post_type'] === $dt_post_type_id && ( strtolower( $hit['type']['key'] ) === 'access' ) ) {
                 $dt_posts[] = $hit;
             }
         }
@@ -592,7 +645,12 @@ function create_mc_record( $dt_post_record, $mc_list_id ) {
         }
 
         // Finally, create new list member
-        return Disciple_Tools_Mailchimp_API::add_new_list_member( $mc_list_id, $new_mc_record );
+        $mc_record = Disciple_Tools_Mailchimp_API::add_new_list_member( $mc_list_id, $new_mc_record );
+        if ( ! empty( $mc_record ) ) {
+            dt_mailchimp_link_member( $dt_post_record['ID'], $mc_list_id, $mc_record );
+        }
+
+        return $mc_record;
     }
 
     return null;
@@ -630,6 +688,7 @@ function create_dt_record( $mc_record, $dt_post_type ) {
         $dt_record = DT_Posts::create_post( $dt_post_type, $dt_fields, false, false );
         sync_debug( 'dt_mailchimp_mc_debug', $dt_record );
         if ( ! empty( $dt_record ) && isset( $dt_record['ID'] ) ) {
+            dt_mailchimp_link_member( $dt_record['ID'], $mc_record_list_id, $mc_record );
 
             // Update parent mc record's hidden post id field
             $mc_fields = [];
