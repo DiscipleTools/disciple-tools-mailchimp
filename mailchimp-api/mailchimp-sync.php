@@ -463,7 +463,7 @@ function fetch_mc_record( $dt_post_record, $mc_list_id ) {
         }
         dt_mailchimp_link_member( $dt_post_record['ID'], $mc_list_id, $mc_record );
 
-        if ( strval( $dt_post_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ) ) {
+        if ( strval( $dt_post_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ?? '' ) ) {
 
             $mc_fields = [];
             if ( Disciple_Tools_Mailchimp_API::has_list_got_hidden_id_fields( $mc_list_id ) ) {
@@ -580,7 +580,7 @@ function fetch_dt_record( $mc_record, $dt_post_type_id, $allow_email_match = tru
             $hidden_id_field_tag = Disciple_Tools_Mailchimp_API::get_default_list_hidden_id_field();
             dt_mailchimp_link_member( $dt_record['ID'], $mc_record->list_id, $mc_record );
 
-            if ( strval( $dt_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ) ) {
+            if ( strval( $dt_record['ID'] ) !== strval( $mc_record->merge_fields->{$hidden_id_field_tag} ?? '' ) ) {
 
                 $mc_fields = [];
                 if ( Disciple_Tools_Mailchimp_API::has_list_got_hidden_id_fields( $mc_record->list_id ) ) {
@@ -877,7 +877,7 @@ function update_mc_record( $mc_list_id, $dt_record, $mc_record, $mappings, $mc_l
                 // Extract value accordingly based on field shape
                 $dt_field_value = null;
                 if ( is_array( $dt_field ) ) {
-                    $dt_field_value = $dt_field[0]['value'] ?? $dt_field['key'];
+                    $dt_field_value = $dt_field[0]['value'] ?? $dt_field['key'] ?? null;
 
                 } else {
                     $dt_field_value = $dt_field;
@@ -1008,7 +1008,7 @@ function update_dt_record( $dt_record, $mc_record, $mappings, $mc_list_interest_
 
                 // Extract values and apply any detected mapping option functions
                 // Ensure to accommodate emails; which are not specified un 'merge_fields'
-                $mc_field_value = ( $mapping->mc_field_id === 'EMAIL' ) ? $mc_record->email_address : $mc_record->merge_fields->{$mapping->mc_field_id};
+                $mc_field_value = ( $mapping->mc_field_id === 'EMAIL' ) ? $mc_record->email_address : ( $mc_record->merge_fields->{$mapping->mc_field_id} ?? null );
 
                 if ( ! empty( $mc_field_value ) ) {
 
@@ -1036,6 +1036,9 @@ function update_dt_record( $dt_record, $mc_record, $mappings, $mc_list_interest_
                                     'value' => $applied_mapping_options->value,
                                     'key'   => $dt_record[ $dt_field_name ][0]['key']
                                 ];
+
+                            } elseif ( ! isset( $dt_record[ $dt_field_name ] ) && in_array( $dt_fields[ $dt_field_name ]['type'], [ 'date', 'textarea' ] ) ) {
+                                $updated_fields[ $dt_field_name ] = $applied_mapping_options->value;
 
                             } elseif ( ! isset( $dt_record[ $dt_field_name ] ) ) {
                                 $updated_fields[ $dt_field_name ]['values'][0] = [
@@ -1084,7 +1087,7 @@ function matching_mc_field_value( $dt_record, $mc_record, $mc_field_id, $value )
             }
         }
     } else {
-        $mc_field_value = $mc_record->merge_fields->{$mc_field_id};
+        $mc_field_value = $mc_record->merge_fields->{$mc_field_id} ?? null;
 
         return ( ! empty( $mc_field_value ) && ( $mc_field_value === $value ) );
     }
@@ -1120,8 +1123,7 @@ function matching_mc_field_category_interests( $mc_record, $interests ): bool {
     foreach ( $interests as $interest ) {
         if ( ! isset( $mc_record->interests->{$interest->int_id} ) ) {
             $matching = false;
-        }
-        if ( $interest->int_selected !== $mc_record->interests->{$interest->int_id} ) {
+        } elseif ( $interest->int_selected !== $mc_record->interests->{$interest->int_id} ) {
             $matching = false;
         }
     }
