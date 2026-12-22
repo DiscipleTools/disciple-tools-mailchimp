@@ -38,6 +38,24 @@ function dt_mailchimp_filter_subscription_fields( $fields ) {
     return $fields;
 }
 
+/**
+ * A merge copies the lists of the archived record as the user who merges, so the filter above removes them for users
+ * who can't manage subscriptions. These lists are already on a record, so they are copied here.
+ */
+add_action( 'dt_contact_merged', 'dt_mailchimp_copy_lists_on_merge', 10, 2 );
+function dt_mailchimp_copy_lists_on_merge( $primary_post_id, $archived_post_id ) {
+    if ( dt_mailchimp_can_manage_subscriptions() ) {
+        return;
+    }
+    $archived_lists = array_intersect(
+        get_post_meta( $archived_post_id, 'dt_mailchimp_subscribed_mc_lists' ),
+        fetch_supported_array( 'dt_mailchimp_mc_supported_lists' )
+    );
+    foreach ( array_diff( $archived_lists, get_post_meta( $primary_post_id, 'dt_mailchimp_subscribed_mc_lists' ) ) as $list_id ) {
+        add_post_meta( $primary_post_id, 'dt_mailchimp_subscribed_mc_lists', $list_id );
+    }
+}
+
 add_action( 'dt_post_updated', 'dt_mailchimp_auto_subscribe', 10, 5 );
 function dt_mailchimp_auto_subscribe( $post_type, $post_id, $initial_fields, $existing_post, $post ) {
 
@@ -45,6 +63,7 @@ function dt_mailchimp_auto_subscribe( $post_type, $post_id, $initial_fields, $ex
     if ( ! wp_doing_cron() && dt_mailchimp_can_manage_subscriptions() ) {
         if ( isset( $initial_fields['dt_mailchimp_subscribed_mc_lists']['values'] ) ) {
             $subscribed_mc_lists = dt_mailchimp_filter_subscription_fields( $initial_fields )['dt_mailchimp_subscribed_mc_lists']['values'] ?? [];
+            $saved_mc_lists      = $post['dt_mailchimp_subscribed_mc_lists'] ?? [];
             dt_mailchimp_logging_add( 'Executing DT -> MC subscription update request' );
 
             // Iterate through list, updating Mailchimp subscription status based on current state.
@@ -53,6 +72,11 @@ function dt_mailchimp_auto_subscribe( $post_type, $post_id, $initial_fields, $ex
                 try {
                     $mc_list_id = $list['value'];
                     $status     = ( isset( $list['delete'] ) && $list['delete'] ) ? 'unsubscribed' : 'subscribed';
+
+                    // Only send changes that were saved on the record
+                    if ( in_array( $mc_list_id, $saved_mc_lists, true ) !== ( $status === 'subscribed' ) ) {
+                        continue;
+                    }
                     dt_mailchimp_logging_add( 'Processing MC List ID: '. $mc_list_id . ' with status: ' . $status );
 
                     // As a single dt record could be linked to multiple mc records, ensure to fetch all mc records!
